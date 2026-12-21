@@ -6,6 +6,7 @@ license="All Rights Reserved"
 modId="betterburning"
 version="${mod_version}"
 displayName="Better Burning"
+logoFile="assets/betterburning/icon.png"
 description="Flames follow the movements of burning mobs and players."
 displayTest="IGNORE_ALL_VERSION"
 

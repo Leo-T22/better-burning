@@ -5,6 +5,7 @@
   "name": "Better Burning",
   "description": "Flames follow the movements of burning mobs and players.",
   "license": "All Rights Reserved",
+  "icon": "assets/betterburning/icon.png",
   "environment": "client",
   "accessWidener": "betterburning.accesswidener",
   "mixins": ["betterburning.mixins.json"],
