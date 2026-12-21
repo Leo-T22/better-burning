@@ -1,14 +1,8 @@
 package dev.betterburning;
 
 import com.mojang.blaze3d.platform.NativeImage;
-import dev.betterburning.mixin.BindingAccess;
-import dev.betterburning.mixin.LayerSetupAccess;
-import dev.betterburning.mixin.LayerTypeAccess;
 import java.util.BitSet;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.rendertype.RenderType;
-import net.minecraft.client.renderer.rendertype.RenderSetup;
-
 public final class Coverage {
     public interface Source { Coverage betterburning$coverage(); }
     private final int width, height;
@@ -19,7 +13,7 @@ public final class Coverage {
         height=image.getHeight();
         holes=new BitSet();
         for (int y=0;y<height;y++) for (int x=0;x<width;x++) {
-            if ((image.getPixel(x,y) >>> 24) < 32) holes.set(y*width+x);
+            if ((image.getPixelRGBA(x,y) >>> 24) < 32) holes.set(y*width+x);
         }
     }
 
@@ -29,13 +23,8 @@ public final class Coverage {
         return !holes.get(y*width+x);
     }
 
-    public static Coverage forType(RenderType type) {
-        RenderSetup setup=((LayerTypeAccess)(Object)type).betterburning$setup();
-        Object binding=((LayerSetupAccess)(Object)setup).betterburning$textures().get("Sampler0");
-        if (!(binding instanceof BindingAccess texture)) return null;
-        var id=texture.betterburning$location();
-        if (id == null || id.getPath().startsWith("textures/atlas/")) return null;
-        var handle=Minecraft.getInstance().getTextureManager().getTexture(id);
+    public static Coverage forTexture(net.minecraft.resources.ResourceLocation id) {
+        var handle = Minecraft.getInstance().getTextureManager().getTexture(id);
         return handle instanceof Source source ? source.betterburning$coverage() : null;
     }
 }

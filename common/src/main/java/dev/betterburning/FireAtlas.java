@@ -4,25 +4,25 @@ import com.mojang.blaze3d.platform.NativeImage;
 import java.util.ArrayList;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.DynamicTexture;
-import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceLocation;
 
-/** Frame-local, nearest-filtered tiles. Multiple entity submissions share one upload. */
+/** Frame-local, nearest-filtered tiles. Upload before the buffer source can flush a draw. */
 public final class FireAtlas {
     static final int SIDE = 256;
     private static final ArrayList<FireAtlas> pages = new ArrayList<>();
     private static int current, visible;
     static int frame, crowd;
-    final Identifier id;
+    final ResourceLocation id;
     private final DynamicTexture texture;
     private final NativeImage pixels;
     private int x, y, row;
     private boolean dirty;
 
     private FireAtlas(int index) {
-        id = Identifier.fromNamespaceAndPath("betterburning","surface/"+index);
+        id = ResourceLocation.fromNamespaceAndPath("betterburning","surface/"+index);
         pixels = new NativeImage(SIDE,SIDE,true);
-        pixels.setPixel(0,0,-1);
-        texture = new DynamicTexture(() -> "Better Burning surfaces",pixels);
+        pixels.setPixelRGBA(0,0,-1);
+        texture = new DynamicTexture(pixels);
         Minecraft.getInstance().getTextureManager().register(id,texture);
     }
 
@@ -69,11 +69,15 @@ public final class FireAtlas {
         return start;
     }
 
+    private static int abgr(int color) {
+        return (color & 0xff00ff00) | ((color & 255) << 16) | ((color >>> 16) & 255);
+    }
+
     void write(int base,int cols,int rows,int[] fire,int[] charred) {
         int x0=base&255, y0=base>>>8;
         for (int j=0,k=0;j<rows;j++) for (int i=0;i<cols;i++,k++) {
-            if (fire!=null) pixels.setPixel(x0+i,y0+j,fire[k]);
-            if (charred!=null) pixels.setPixel(x0+i+(fire==null?0:cols),y0+j,charred[k]);
+            if (fire!=null) pixels.setPixelRGBA(x0+i,y0+j,abgr(fire[k]));
+            if (charred!=null) pixels.setPixelRGBA(x0+i+(fire==null?0:cols),y0+j,abgr(charred[k]));
         }
     }
 

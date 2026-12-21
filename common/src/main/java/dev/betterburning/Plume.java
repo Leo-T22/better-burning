@@ -2,7 +2,6 @@ package dev.betterburning;
 
 import java.util.WeakHashMap;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.world.entity.LivingEntity;
@@ -55,11 +54,6 @@ public final class Plume {
             airColors=new int[Math.max(w,h)*7];
             phase=-1;
         }
-    }
-
-    private final WeakHashMap<ModelPart.Polygon,Surface> scorch = new WeakHashMap<>();
-    Surface surface(ModelPart.Polygon face) {
-        return scorch.computeIfAbsent(face,k -> new Surface());
     }
 
     private final WeakHashMap<Object,java.util.ArrayList<Surface>> meshes = new WeakHashMap<>();

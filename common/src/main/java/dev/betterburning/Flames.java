@@ -1,23 +1,14 @@
 package dev.betterburning;
 
 import com.mojang.blaze3d.vertex.PoseStack;
-import org.joml.Quaternionf;
-import net.minecraft.client.renderer.entity.state.EntityRenderState;
-import net.minecraft.client.renderer.SubmitNodeCollector.CustomGeometryRenderer;
-import java.util.Arrays;
 import java.util.BitSet;
+import java.util.Arrays;
 import net.minecraft.core.BlockPos;
-import net.minecraft.util.LightCoordsUtil;
 import net.minecraft.world.level.LightLayer;
-import java.util.ArrayList;
-import dev.betterburning.mixin.Parts;
-import net.minecraft.client.model.Model;
-import net.minecraft.client.renderer.rendertype.RenderType;
-import java.util.Locale;
-import net.minecraft.client.model.geom.ModelPart;
-import net.minecraft.client.renderer.SubmitNodeCollector;
-import net.minecraft.client.renderer.entity.state.LivingEntityRenderState;
-import net.minecraft.client.renderer.rendertype.RenderTypes;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.LightTexture;
+import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.world.entity.LivingEntity;
 import org.joml.Matrix4f;
@@ -29,11 +20,9 @@ public final class Flames {
     private final float yaw;
     private float yawX, yawZ, phase;
     private final Vector3f up = new Vector3f();
-    private boolean sampled, collecting;
-    private record Layer(Model<?> model, PoseStack.Pose pose, Coverage mask) {}
-    private final ArrayList<Layer> layers = new ArrayList<>();
-    private ModelPart base;
-    private Coverage skin;
+    private boolean sampled;
+    private final Frame state;
+    private record Frame(double x, double y, double z, float ageInTicks, double distanceToCameraSq) {}
     private final float windX, windZ, lift, turn, heat, scale;
     private final int seed, tick, ambientLight;
     private BitSet ambientFaces;
@@ -42,13 +31,11 @@ public final class Flames {
     private int size, budget, detail;
     private Plume.Buffers buffer;
     private final Vector3f spanU = new Vector3f(), spanV = new Vector3f();
-    public boolean posed;
-
-    public Flames(LivingEntity e, float heat, float partial) {
+    public Flames(LivingEntity e, float heat, float partial, PoseStack pose) {
         // EntityRenderer overrides block light to 15 while burning. Sample the
         // actual light probe so char doesn't glow or pop when fire is cleared.
         var probe = BlockPos.containing(e.getLightProbePosition(partial));
-        ambientLight = LightCoordsUtil.pack(e.level().getBrightness(LightLayer.BLOCK,probe),
+        ambientLight = LightTexture.pack(e.level().getBrightness(LightLayer.BLOCK,probe),
                                             e.level().getBrightness(LightLayer.SKY,probe));
         this.heat = heat;
         yaw = net.minecraft.util.Mth.rotLerp(partial,e.yBodyRotO,e.yBodyRot);
@@ -60,29 +47,22 @@ public final class Flames {
         lift = (float)Math.clamp((e.yo-e.getY())*.8,-.16,.8);
         turn = (float)Math.sin(Math.toRadians(e.yBodyRot-e.yBodyRotO));
         scale = Math.clamp(e.getBbHeight()*.75f,.45f,1.5f);
+        var camera = Minecraft.getInstance().gameRenderer.getMainCamera();
+        var pos = e.getPosition(partial);
+        state = new Frame(pos.x,pos.y,pos.z,tick+partial,camera.getPosition().distanceToSqr(pos));
+        var delta = camera.getPosition().subtract(pos);
+        eye.set((float)delta.x,(float)delta.y,(float)delta.z);
+        camera.rotation().transformPositiveX(right);
+        camera.rotation().transformPositiveY(up);
+        inverse.set(pose.last().pose()).invert();
+        prepare(state);
     }
 
     private final Vector3f right = new Vector3f();
-
     private final Vector3f eye = new Vector3f();
     private final Vector3f normal = new Vector3f();
 
-    public void start(PoseStack pose, Quaternionf view, net.minecraft.world.phys.Vec3 camera, EntityRenderState s, ModelPart base) {
-        eye.set((float)(camera.x()-s.x),(float)(camera.y()-s.y),(float)(camera.z()-s.z));
-        view.transformPositiveX(right);
-        view.transformPositiveY(up);
-        if (right.lengthSquared()<.001f) right.set(1,0,0);
-        right.normalize();
-        posed = false;
-        sampled = false;
-        collecting = true;
-        this.base = base;
-        skin = null;
-        layers.clear();
-        inverse.set(pose.last().pose()).invert();
-    }
-
-    private void prepare(EntityRenderState state) {
+    private void prepare(Frame state) {
         smoke.begin(tick,state.x,state.y,state.z,state.ageInTicks);
         yawX = (float)Math.cos(Math.toRadians(yaw));
         yawZ = (float)Math.sin(Math.toRadians(yaw));
@@ -96,7 +76,7 @@ public final class Flames {
         buffer = smoke.acquire();
         ambientFaces = buffer.ambient;
         detail = state.distanceToCameraSq > 900 ? 4 : state.distanceToCameraSq > 225 ? 8 : 16;
-        budget = detail*(layers.isEmpty() ? 110 : 200);
+        budget = detail*200;
         // Leave ordinary encounters and nearby models at full resolution.
         if (FireAtlas.crowd >= 40 && state.distanceToCameraSq > 81) {
             if (detail==16) detail=14;
@@ -105,89 +85,12 @@ public final class Flames {
         embers(state);
     }
 
-    public void layer(Model<?> model, PoseStack stack, RenderType type) {
-        if (!collecting) return;
-        if (model.root()==base) {
-            if (skin==null) skin=Coverage.forType(type);
-            return;
-        }
-        // Dyed overlays and armor trims often submit the same model more than once.
-        for (Layer layer:layers) if (layer.model.root()==model.root()) return;
-        layers.add(new Layer(model,stack.last().copy(),Coverage.forType(type)));
-    }
-
-    @SuppressWarnings("unchecked")
-    public void sample(Model<?> body, PoseStack stack, LivingEntityRenderState state) {
-        collecting = false;
-        prepare(state);
-        Matrix4f part = new Matrix4f();
-        // Each additional model uses the same render state as the owning entity,
-        // but keeps its own transform, animation and visibility (including armor slots).
-        for (Layer layer:layers) {
-            var model=(Model<LivingEntityRenderState>)layer.model;
-            model.setupAnim(state);
-            stack.pushPose();
-            try {
-                stack.last().set(layer.pose);
-                sampleModel(model,stack,part,layer.mask,false,state);
-            } finally {
-                stack.popPose();
-            }
-        }
-        sampleModel(body,stack,part,skin,true,state);
-        finish(state);
-    }
-
-    private void finish(EntityRenderState state) {
-        if (heat <= 0) {
-            smoke.finish(seed);
-            wisps(state);
-        }
-        layers.clear();
-    }
-
-    private void sampleModel(Model<?> model, PoseStack stack, Matrix4f part, Coverage mask,
-                             boolean primary, EntityRenderState state) {
-        if (!((Object)model.root() instanceof Mesh.Custom)) {
-            walk(model.root(),stack,"",part,mask,primary);
-            return;
-        }
-        Mesh mesh = new Mesh(this,model.root(),mask);
-        model.renderToBuffer(stack,mesh,state.lightCoords,OverlayTexture.NO_OVERLAY,-1);
-        mesh.finish();
-    }
-
-    // Scoped to GeckoLib and Alex’s Mobs custom geometry submission on the render thread.
-    public static Flames geo;
-    private Coverage geoMask;
-    private CustomGeometryRenderer drawGeo;
-    private PoseStack.Pose geoPose;
-
-    public void capture(PoseStack stack, RenderType type, CustomGeometryRenderer draw) {
-        if (drawGeo != null || type.isOutline()) return;
-        drawGeo = draw;
-        geoPose = stack.last().copy();
-        geoMask = Coverage.forType(type);
-    }
-
-    public void sampleGeo(PoseStack stack, SubmitNodeCollector nodes, EntityRenderState state) {
-        if (drawGeo == null) return;
-        prepare(state);
-        budget = detail * 260;
-        Mesh mesh = new Mesh(this,Mesh.Geo.class,geoMask);
-        drawGeo.render(geoPose,mesh);
-        drawGeo = null;
-        mesh.finish();
-        finish(state);
-        submit(stack,nodes,state);
-    }
-
     // Adjacent box faces must extend to each other's offset plane, even on thin
     // limbs. A small extra overlap covers rounding at shared rasterized edges.
     private static final float SURFACE_OFFSET = .003f;
     private static final float EDGE_MARGIN = SURFACE_OFFSET + .0001f;
 
-    void face(Object key, int face, Vector3f[] points, Vector3f n, Coverage mask, ModelPart.Vertex[] uv) {
+    void face(Object key, int face, Vector3f[] points, Vector3f n, Coverage mask, Mesh.UV[] uv) {
         if (size >= budget) return;
         Vector3f a = inverse.transformPosition(points[0]);
         Vector3f u = inverse.transformPosition(points[1]).sub(a);
@@ -213,74 +116,6 @@ public final class Flames {
         sampled = true;
         paint(a,u.div(cols),v.div(rows),n,center,cols,rows,Math.clamp((w+h)*.26f,.16f,.39f)*scale,
                 false,detail > 4 ? smoke.surface(key,face) : null,swapped,flipped,mask,uv);
-    }
-
-    // ModelPart.visit also traverses hidden parts. Follow the rendering rules here.
-    private void walk(ModelPart node, PoseStack stack, String path, Matrix4f part, Coverage mask, boolean primary) {
-        if (!node.visible || size>=budget) return;
-        stack.pushPose();
-        try {
-            node.translateAndRotate(stack);
-            Parts parts=(Parts)(Object)node;
-            if (!node.skipDraw) {
-                for (var cube:parts.betterburning$cubes()) {
-                    sampleCube(stack.last(),path,cube,part,mask,primary);
-                }
-            }
-            for (var child:parts.betterburning$children().entrySet()) {
-                walk(child.getValue(),stack,path+"/"+child.getKey(),part,mask,primary);
-            }
-        } finally {
-            stack.popPose();
-        }
-    }
-
-    private void sampleCube(PoseStack.Pose pose, String path, ModelPart.Cube cube, Matrix4f part,
-                            Coverage mask, boolean primary) {
-        if (size >= budget) return;
-        String name = path.toLowerCase(Locale.ROOT);
-        if (primary && mask == null && (name.contains("hat") || name.contains("jacket") || name.contains("sleeve")
-                || name.contains("pants") || name.contains("outer"))) return;
-        part.set(inverse).mul(pose.pose());
-        if (!part.isFinite() || Math.abs(part.determinant3x3()) < 1e-8f) return;
-        boolean head = name.contains("head");
-        // Use the actual polygon bounds, including inflation and animated part transforms.
-        Vector3f center = new Vector3f((cube.minX+cube.maxX)/32,(cube.minY+cube.maxY)/32,(cube.minZ+cube.maxZ)/32);
-        part.transformPosition(center);
-        float dx = cube.maxX-cube.minX, dy = cube.maxY-cube.minY, dz = cube.maxZ-cube.minZ;
-        if (dx+dy+dz < 8 || dx*dy*dz <= 0) return;
-        sampled = true;
-        float step = Math.clamp((dx+dy+dz)/24,.85f,3f) * 16/detail;
-        float length = Math.clamp((dx+dy+dz)/85,.16f,.39f)*scale;
-        for (var polygon : cube.polygons) {
-            var vertices = polygon.vertices();
-            if (vertices.length != 4) continue;
-            Vector3f a = point(part,vertices[0], center);
-            Vector3f b = point(part,vertices[1], center);
-            Vector3f d = point(part,vertices[3], center);
-            Vector3f u = b.sub(a), v = d.sub(a);
-            Vector3f normal = u.cross(v,new Vector3f());
-            if (normal.lengthSquared() < 1e-10f) continue;
-            normal.normalize();
-            if (normal.dot(new Vector3f(a).sub(center)) < 0) normal.negate();
-            if (normal.y < -.68f) continue;
-            // Walk the grid from the lower edge towards the sky.
-            boolean swapped = Math.abs(u.y)>Math.abs(v.y);
-            if (swapped) { var tmp=u; u=v; v=tmp; }
-            boolean flipped = v.y < 0;
-            if (flipped) { a.add(v); v.negate(); }
-            float pixel = step / 16f;
-            int cols = Math.clamp(Math.round(u.length()/pixel),2,14);
-            int rows = Math.clamp(Math.round(v.length()/pixel),2,14);
-            paint(a,u.div(cols),v.div(rows),normal,center,cols,rows,length,head,
-                    detail > 4 ? smoke.surface(polygon) : null,swapped,flipped,mask,vertices);
-        }
-    }
-
-    private static Vector3f point(Matrix4f part, ModelPart.Vertex v, Vector3f center) {
-        Vector3f p = part.transformPosition(new Vector3f(v.worldX(),v.worldY(),v.worldZ()));
-        // Inflate about the joint's cube center so adjoining face grids meet at the edges.
-        return p.sub(center).mul(1.018f).add(center);
     }
 
     private static float sin(float x) { return (float)Math.sin(x); }
@@ -327,7 +162,7 @@ public final class Flames {
 
     private void paint(Vector3f a, Vector3f u, Vector3f v, Vector3f normal, Vector3f center,
                        int cols,int rows,float length,boolean head,
-                       Plume.Surface surface,boolean swapped,boolean flipped,Coverage mask,ModelPart.Vertex[] uv) {
+                       Plume.Surface surface,boolean swapped,boolean flipped,Coverage mask,Mesh.UV[] uv) {
         Vector3f p = new Vector3f();
         Vector3f step = new Vector3f();
         float pixel = Math.clamp(u.length(),.046f*scale,.09f*scale);
@@ -447,7 +282,7 @@ public final class Flames {
         }
     }
 
-    private void wisps(EntityRenderState state) {
+    private void wisps(Frame state) {
         Vector3f p=new Vector3f(), w=new Vector3f(), h=new Vector3f();
         for (var puff:smoke.wisps) {
             if (puff==null) continue;
@@ -470,7 +305,7 @@ public final class Flames {
         }
     }
 
-    private void embers(EntityRenderState state) {
+    private void embers(Frame state) {
         Vector3f p = new Vector3f(), w = new Vector3f(), h = new Vector3f();
         for (var spark : smoke.sparks) {
             if (spark == null) continue;
@@ -514,10 +349,13 @@ public final class Flames {
         data[i++]=p.x+v.x; data[i++]=p.y+v.y; data[i]=p.z+v.z;
     }
 
-    public void submit(PoseStack stack, SubmitNodeCollector nodes, EntityRenderState state) {
-        if (!sampled) return;
-        state.displayFireAnimation = false;
-        if (size == 0) return;
+    public boolean submit(PoseStack stack, MultiBufferSource nodes) {
+        if (heat <= 0) {
+            smoke.finish(seed);
+            wisps(state);
+        }
+        if (!sampled) return false;
+        FireAtlas.upload();
         for (int begin=0;begin<size;) {
             int page=buffer.pages[begin],end=begin+1;
             while (end<size && buffer.pages[end]==page) end++;
@@ -526,32 +364,33 @@ public final class Flames {
             if (ambientFaces.nextClearBit(begin)<end) draw(stack,nodes,true,page,begin,end);
             begin=end;
         }
+        return true;
     }
 
-    private void draw(PoseStack stack, SubmitNodeCollector nodes, boolean emissive,int page,int begin,int end) {
+    private void draw(PoseStack stack, MultiBufferSource nodes, boolean emissive,int page,int begin,int end) {
         BitSet mask = ambientFaces;
         int light = emissive ? 0xf000f0 : ambientLight;
         var id=FireAtlas.page(page).id;
-        var type = emissive ? RenderTypes.entityTranslucentEmissive(id,false)
-                            : RenderTypes.entityTranslucent(id,false);
+        var type = emissive ? RenderType.entityTranslucentEmissive(id,false)
+                            : RenderType.entityTranslucent(id,false);
         float[] points = buffer.points;
         int[] tint = buffer.tint, tiles=buffer.tiles;
-        nodes.submitCustomGeometry(stack,type,(pose,out) -> {
-            for(int i=begin;i<end;i++) {
-                if (mask.get(i)==emissive) continue;
-                int k=i*12, tile=tiles[i];
-                int width=(tile>>>16)&15, height=(tile>>>20)&15;
-                float u0=((tile&255)+(width==0?.5f:.001f))/FireAtlas.SIDE;
-                float v0=(((tile>>>8)&255)+(height==0?.5f:.001f))/FireAtlas.SIDE;
-                float u1=u0+Math.max(0,width-.002f)/FireAtlas.SIDE;
-                float v1=v0+Math.max(0,height-.002f)/FireAtlas.SIDE;
-                for(int j=0;j<4;j++,k+=3) {
-                    int corner=(tile&(1<<24))==0?j:(4-j)&3;
-                    out.addVertex(pose,points[k],points[k+1],points[k+2]).setColor(tint[i])
-                       .setUv(corner==1||corner==2?u1:u0,corner>=2?v1:v0)
-                       .setOverlay(OverlayTexture.NO_OVERLAY).setLight(light).setNormal(pose,0,1,0);
-                }
+        var out = nodes.getBuffer(type);
+        var pose = stack.last();
+        for(int i=begin;i<end;i++) {
+            if (mask.get(i)==emissive) continue;
+            int k=i*12, tile=tiles[i];
+            int width=(tile>>>16)&15, height=(tile>>>20)&15;
+            float u0=((tile&255)+(width==0?.5f:.001f))/FireAtlas.SIDE;
+            float v0=(((tile>>>8)&255)+(height==0?.5f:.001f))/FireAtlas.SIDE;
+            float u1=u0+Math.max(0,width-.002f)/FireAtlas.SIDE;
+            float v1=v0+Math.max(0,height-.002f)/FireAtlas.SIDE;
+            for(int j=0;j<4;j++,k+=3) {
+                int corner=(tile&(1<<24))==0?j:(4-j)&3;
+                out.addVertex(pose,points[k],points[k+1],points[k+2]).setColor(tint[i])
+                   .setUv(corner==1||corner==2?u1:u0,corner>=2?v1:v0)
+                   .setOverlay(OverlayTexture.NO_OVERLAY).setLight(light).setNormal(pose,0,1,0);
             }
-        });
+        }
     }
 }

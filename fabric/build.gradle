@@ -1,10 +1,13 @@
 plugins {
-    id 'net.fabricmc.fabric-loom' version '1.20.2'
+    id 'net.fabricmc.fabric-loom-remap' version '1.20.2'
 }
 
 repositories { mavenCentral() }
 
 dependencies {
     minecraft "com.mojang:minecraft:${minecraft_version}"
-    implementation "net.fabricmc:fabric-loader:${loader_version}"
+    mappings loom.officialMojangMappings()
+    modImplementation "net.fabricmc:fabric-loader:${loader_version}"
 }
+loom.runs.client { runDir 'run/1.21.1' }
+loom.accessWidenerPath = file('src/main/resources/betterburning.accesswidener')

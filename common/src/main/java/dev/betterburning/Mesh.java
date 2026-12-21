@@ -1,20 +1,18 @@
 package dev.betterburning;
 
 import com.mojang.blaze3d.vertex.VertexConsumer;
-import net.minecraft.client.model.geom.ModelPart;
 import org.joml.Vector3f;
 
 /** Receive posed quads from renderers that don't expose their boxes through ModelPart. */
 public final class Mesh implements VertexConsumer {
-    public interface Custom {}
-    public interface Geo {}
+    record UV(float u, float v) {}
 
     private final Flames fire;
     private final Object key;
     private final Coverage mask;
     private final Vector3f[] corners = {new Vector3f(),new Vector3f(),new Vector3f(),new Vector3f()};
     private final Vector3f normal = new Vector3f();
-    private final ModelPart.Vertex[] uv = new ModelPart.Vertex[4];
+    private final UV[] uv = new UV[4];
     private int count, face, alpha = 255;
 
     Mesh(Flames fire, Object key, Coverage mask) {
@@ -42,7 +40,7 @@ public final class Mesh implements VertexConsumer {
         return this;
     }
     public VertexConsumer setUv(float u,float v) {
-        if (mask != null) uv[count-1] = new ModelPart.Vertex(0,0,0,u,v);
+        if (mask != null) uv[count-1] = new UV(u,v);
         return this;
     }
     public VertexConsumer setNormal(float x,float y,float z) { normal.set(x,y,z); return this; }
@@ -50,5 +48,4 @@ public final class Mesh implements VertexConsumer {
     public VertexConsumer setColor(int color) { alpha = color >>> 24; return this; }
     public VertexConsumer setUv1(int u,int v) { return this; }
     public VertexConsumer setUv2(int u,int v) { return this; }
-    public VertexConsumer setLineWidth(float width) { return this; }
 }
