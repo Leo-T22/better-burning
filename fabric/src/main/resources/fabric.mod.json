@@ -4,7 +4,7 @@
   "version": "${mod_version}",
   "name": "Better Burning",
   "description": "Flames follow the movements of burning mobs and players.",
-  "license": "MIT",
+  "license": "All Rights Reserved",
   "environment": "client",
   "accessWidener": "betterburning.accesswidener",
   "mixins": ["betterburning.mixins.json"],

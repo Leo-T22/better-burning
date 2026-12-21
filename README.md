@@ -15,4 +15,4 @@ Run a development client with `./gradlew :fabric:runClient` or `./gradlew :neofo
 
 ## License
 
-[MIT](LICENSE)
+All rights reserved. Modpacks may reference the mod only if each user downloads it directly from a platform where the author published that release. No bundled JARs, reuploads, or mirrors. See the [license](LICENSE) for details.
