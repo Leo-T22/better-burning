@@ -1,12 +1,15 @@
 {
     "required": true,
-    "compatibilityLevel": "JAVA_21",
+    "compatibilityLevel": "JAVA_17",
     "minVersion": "0.8",
     "package": "dev.betterburning.mixin",
     "client": [
         "HeatMixin",
         "FrameMixin",
         "TypeAccess",
+        "PairAccess",
+        "BoxPartMixin",
+        "GeoPartMixin",
         "StateAccess",
         "TextureAccess",
         "SimpleTextureMixin",

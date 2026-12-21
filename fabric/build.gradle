@@ -9,5 +9,5 @@ dependencies {
     mappings loom.officialMojangMappings()
     modImplementation "net.fabricmc:fabric-loader:${loader_version}"
 }
-loom.runs.client { runDir 'run/1.21.1' }
+loom.runs.client { runDir 'run/1.20.1' }
 loom.accessWidenerPath = file('src/main/resources/betterburning.accesswidener')

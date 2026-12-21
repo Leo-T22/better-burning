@@ -1,0 +1,27 @@
+plugins {
+    id 'net.neoforged.moddev.legacyforge' version '2.0.151'
+}
+repositories {
+    mavenCentral()
+    maven { url = 'https://repo.spongepowered.org/repository/maven-public/' }
+}
+legacyForge {
+    version = "${minecraft_version}-${forge_version}"
+    runs { client { client() } }
+    mods { betterburning { sourceSet sourceSets.main } }
+}
+dependencies {
+    annotationProcessor 'org.spongepowered:mixin:0.8.5:processor'
+    implementation(annotationProcessor('io.github.llamalad7:mixinextras-common:0.4.1'))
+    implementation(jarJar('io.github.llamalad7:mixinextras-forge:0.4.1'))
+}
+mixin {
+    add sourceSets.main, 'betterburning.refmap.json'
+    config 'betterburning.mixins.json'
+}
+processResources {
+    filesMatching('betterburning.mixins.json') {
+        filter { it.replace('"required": true,', '"required": true, "refmap": "betterburning.refmap.json",') }
+    }
+}
+jar { manifest.attributes('MixinConfigs': 'betterburning.mixins.json') }

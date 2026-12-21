@@ -19,7 +19,7 @@ public final class FireAtlas {
     private boolean dirty;
 
     private FireAtlas(int index) {
-        id = ResourceLocation.fromNamespaceAndPath("betterburning","surface/"+index);
+        id = ResourceLocation.tryParse("betterburning:surface/"+index);
         pixels = new NativeImage(SIDE,SIDE,true);
         pixels.setPixelRGBA(0,0,-1);
         texture = new DynamicTexture(pixels);
@@ -41,7 +41,7 @@ public final class FireAtlas {
         visible++;
         if (pages.isEmpty()) {
             pages.add(new FireAtlas(0));
-            pages.getFirst().y = 1;
+            pages.get(0).y = 1;
         }
         return current;
     }

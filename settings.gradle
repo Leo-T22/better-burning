@@ -6,4 +6,4 @@ pluginManagement {
     }
 }
 rootProject.name = 'betterburning'
-include 'fabric', 'neoforge'
+include 'fabric', 'forge'

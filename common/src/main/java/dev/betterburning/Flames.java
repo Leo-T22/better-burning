@@ -42,11 +42,11 @@ public final class Flames {
         smoke = ((Heat)e).betterburning$plume();
         tick = e.tickCount;
         seed = e.getId()*31;
-        windX = (float)Math.clamp((e.xo-e.getX())*1.8,-.85,.85);
-        windZ = (float)Math.clamp((e.zo-e.getZ())*1.8,-.85,.85);
-        lift = (float)Math.clamp((e.yo-e.getY())*.8,-.16,.8);
+        windX = (float)net.minecraft.util.Mth.clamp((e.xo-e.getX())*1.8,-.85,.85);
+        windZ = (float)net.minecraft.util.Mth.clamp((e.zo-e.getZ())*1.8,-.85,.85);
+        lift = (float)net.minecraft.util.Mth.clamp((e.yo-e.getY())*.8,-.16,.8);
         turn = (float)Math.sin(Math.toRadians(e.yBodyRot-e.yBodyRotO));
-        scale = Math.clamp(e.getBbHeight()*.75f,.45f,1.5f);
+        scale = net.minecraft.util.Mth.clamp(e.getBbHeight()*.75f,.45f,1.5f);
         var camera = Minecraft.getInstance().gameRenderer.getMainCamera();
         var pos = e.getPosition(partial);
         state = new Frame(pos.x,pos.y,pos.z,tick+partial,camera.getPosition().distanceToSqr(pos));
@@ -85,10 +85,24 @@ public final class Flames {
         embers(state);
     }
 
+    // Count texels before padding, pose scaling or rotation. Only distant
+    // entities and oversized textures need a coarser sampling grid.
+    static final int MAX_EDGE = 32;
+    private static final int REVERSED = 1 << 28;
+
+    private int cells(float texels, float fallback) {
+        float count = texels > 0 ? texels : fallback;
+        return net.minecraft.util.Mth.clamp(Math.round(count * (detail >= 14 ? 1f : detail / 16f)),1,MAX_EDGE);
+    }
+
     // Adjacent box faces must extend to each other's offset plane, even on thin
     // limbs. A small extra overlap covers rounding at shared rasterized edges.
     private static final float SURFACE_OFFSET = .003f;
     private static final float EDGE_MARGIN = SURFACE_OFFSET + .0001f;
+
+    Object partKey(Object layer, Object part) {
+        return smoke.partKey(layer, part);
+    }
 
     void face(Object key, int face, Vector3f[] points, Vector3f n, Coverage mask, Mesh.UV[] uv) {
         if (size >= budget) return;
@@ -110,11 +124,12 @@ public final class Flames {
         if (swapped) { var tmp=u; u=v; v=tmp; }
         boolean flipped = v.y < 0;
         if (flipped) { a.add(v); v.negate(); }
-        float density = detail/Math.clamp(w+h,1.05f,4f);
-        int cols = Math.clamp(Math.round(u.length()*density),2,14);
-        int rows = Math.clamp(Math.round(v.length()*density),2,14);
+        int width = cells(mask == null ? 0 : mask.pixels(uv[1].u()-uv[0].u(),uv[1].v()-uv[0].v()),w*16);
+        int height = cells(mask == null ? 0 : mask.pixels(uv[3].u()-uv[0].u(),uv[3].v()-uv[0].v()),h*16);
+        int cols = swapped ? height : width;
+        int rows = swapped ? width : height;
         sampled = true;
-        paint(a,u.div(cols),v.div(rows),n,center,cols,rows,Math.clamp((w+h)*.26f,.16f,.39f)*scale,
+        paint(a,u.div(cols),v.div(rows),n,center,cols,rows,net.minecraft.util.Mth.clamp((w+h)*.26f,.16f,.39f)*scale,
                 false,detail > 4 ? smoke.surface(key,face) : null,swapped,flipped,mask,uv);
     }
 
@@ -155,6 +170,18 @@ public final class Flames {
                 + .105f*Math.max(0,1-y*2.8f);
     }
 
+    // Sample once when the surface burns. Keeping the result with the cell
+    // anchors broad patches to the skin even as limbs swing and the model turns.
+    private byte scorch(Vector3f p, int cell) {
+        float x = (p.x*yawX+p.z*yawZ)/scale;
+        float z = (p.z*yawX-p.x*yawZ)/scale;
+        float y = p.y/scale;
+        float patch = noise(x*3.6f+13,y*3.6f,z*3.6f-7);
+        float edge = noise(x*9,y*9+19,z*9);
+        float opacity = .45f + .61f*patch + .23f*edge + .065f*hash(cell*137+seed);
+        return (byte)Math.round(255*net.minecraft.util.Mth.clamp(opacity,.05f,.72f));
+    }
+
     private int glow(float f) {
         int alpha = (int)(255*Math.min(1,heat*1.35f));
         return (FireColor.at(Math.min(1,.30f+1.55f*f)) & 0xffffff) | alpha << 24;
@@ -165,8 +192,8 @@ public final class Flames {
                        Plume.Surface surface,boolean swapped,boolean flipped,Coverage mask,Mesh.UV[] uv) {
         Vector3f p = new Vector3f();
         Vector3f step = new Vector3f();
-        float pixel = Math.clamp(u.length(),.046f*scale,.09f*scale);
-        int air = normal.y > .65f ? 0 : Math.clamp(Math.round(length*(1+lift)/pixel),2,7);
+        float pixel = v.length();
+        int air = normal.y > .65f ? 0 : net.minecraft.util.Mth.clamp(Math.round(length*(1+lift)/pixel),2,7);
         float wx = windX-turn*center.z, wz = windZ+turn*center.x;
         boolean refresh = true;
         int[] history=null;
@@ -209,7 +236,7 @@ public final class Flames {
                 p.set(a).fma(i+.5f,u).fma(j+.5f,v);
                 f = heat>0 ? noiseField(p)-fadeOut : -1;
                 // Leave room around the eyes while keeping the crown alight.
-                if (head) f += Math.clamp((p.y-center.y)*1.55f,-.32f,.23f)-.245f;
+                if (head) f += net.minecraft.util.Mth.clamp((p.y-center.y)*1.55f,-.32f,.23f)-.245f;
                 // Undo traversal changes so the soot stays put when a limb swings past vertical.
                 int row = flipped ? rows-1-j : j;
                 int cell = swapped ? i*rows+row : row*cols+i;
@@ -221,14 +248,19 @@ public final class Flames {
                     if (!mask.contains(texU,texV)) { f=0; continue; }
                 }
                 if (f > 0) {
-                    if (history != null && f > .075f) history[cell] = tick+1;
+                    if (history != null && f > .075f) {
+                        if (history[cell] == 0 || tick+1-history[cell] >= Heat.CHAR)
+                            surface.soot[cell] = scorch(p,cell);
+                        history[cell] = tick+1;
+                    }
                     hot[index] = glow(f);
                     fire=true;
                 } else {
                     if (history == null || history[cell] == 0) continue;
                     float age = time-(history[cell]-1);
                     if (age >= Heat.CHAR || age < 0) continue;
-                    float soot = (head ? .49f : .77f) + .14f*hash(cell*137+seed);
+                    float soot = (surface.soot[cell] & 255) / 255f;
+                    if (head) soot *= .67f;
                     float fade = Math.max(0,(age-Heat.CHAR_HOLD)/(Heat.CHAR-Heat.CHAR_HOLD));
                     float strength = 1-smooth(fade);
                     int alpha = (int)(255*soot*strength);
@@ -274,34 +306,12 @@ public final class Flames {
         FireAtlas.page(FireAtlas.current()).write(base,cols,rows,fire?hot:null,sootVisible?cold:null);
         spanU.set(u).mul(cols);
         spanV.set(v).mul(rows);
-        int tile=base | (cols<<16) | (rows<<20);
+        // Atlas offset (16 bits), width and height (6 bits each), winding (1 bit).
+        int tile=base | (cols<<16) | (rows<<22);
         if (fire) quad(a,spanU,spanV,-1,tile);
         if (sootVisible && size<budget) {
             ambientFaces.set(size);
             quad(a,spanU,spanV,-1,tile+(fire?cols:0));
-        }
-    }
-
-    private void wisps(Frame state) {
-        Vector3f p=new Vector3f(), w=new Vector3f(), h=new Vector3f();
-        for (var puff:smoke.wisps) {
-            if (puff==null) continue;
-            for (int i=0;i<3;i++) {
-                float age=time-puff.birth()-i*2.1f, progress=age/27f;
-                if (progress<0 || progress>=1) continue;
-                int alpha=(int)((112-15*i)*puff.strength()*(1-progress)*Math.min(1,age*.55f));
-                if (alpha<27) continue;
-                float side=scale*(.064f+.061f*progress)*(1-i*.12f);
-                float curl=sin(age*.27f+puff.drift()*3)*.052f;
-                p.set((float)(puff.x()-state.x)+curl+age*.007f*puff.drift(),
-                      (float)(puff.y()-state.y)+age*.041f,
-                      (float)(puff.z()-state.z)-curl*.8f+age*.004f);
-                w.set(right).mul(side);
-                h.set(up).mul(side);
-                p.fma(-.5f,w).fma(-.5f,h);
-                ambientFaces.set(size);
-                quad(p,w,h,(alpha<<24) | 0xb5b1ae);
-            }
         }
     }
 
@@ -336,7 +346,7 @@ public final class Flames {
         // lighting. Keep the bright side facing the viewer on all six box faces.
         u.cross(v,normal);
         if (normal.dot(eye) < normal.dot(p)) {
-            tile |= 1<<24;
+            tile |= REVERSED;
             Vector3f swap = u; u = v; v = swap;
         }
         int i = size*12;
@@ -350,10 +360,6 @@ public final class Flames {
     }
 
     public boolean submit(PoseStack stack, MultiBufferSource nodes) {
-        if (heat <= 0) {
-            smoke.finish(seed);
-            wisps(state);
-        }
         if (!sampled) return false;
         FireAtlas.upload();
         for (int begin=0;begin<size;) {
@@ -380,16 +386,16 @@ public final class Flames {
         for(int i=begin;i<end;i++) {
             if (mask.get(i)==emissive) continue;
             int k=i*12, tile=tiles[i];
-            int width=(tile>>>16)&15, height=(tile>>>20)&15;
+            int width=(tile>>>16)&63, height=(tile>>>22)&63;
             float u0=((tile&255)+(width==0?.5f:.001f))/FireAtlas.SIDE;
             float v0=(((tile>>>8)&255)+(height==0?.5f:.001f))/FireAtlas.SIDE;
             float u1=u0+Math.max(0,width-.002f)/FireAtlas.SIDE;
             float v1=v0+Math.max(0,height-.002f)/FireAtlas.SIDE;
             for(int j=0;j<4;j++,k+=3) {
-                int corner=(tile&(1<<24))==0?j:(4-j)&3;
-                out.addVertex(pose,points[k],points[k+1],points[k+2]).setColor(tint[i])
-                   .setUv(corner==1||corner==2?u1:u0,corner>=2?v1:v0)
-                   .setOverlay(OverlayTexture.NO_OVERLAY).setLight(light).setNormal(pose,0,1,0);
+                int corner=(tile&REVERSED)==0?j:(4-j)&3;
+                out.vertex(pose.pose(),points[k],points[k+1],points[k+2]).color(tint[i])
+                   .uv(corner==1||corner==2?u1:u0,corner>=2?v1:v0)
+                   .overlayCoords(OverlayTexture.NO_OVERLAY).uv2(light).normal(pose.normal(),0,1,0).endVertex();
             }
         }
     }
