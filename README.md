@@ -9,7 +9,7 @@ A client-side Minecraft mod that makes fire cling to mobs and players. Flames fo
 
 ## Building
 
-Check out the branch for your Minecraft version and use the Java version above. Run `./gradlew build` (Windows: `gradlew.bat build`). The client jars are in `fabric/build/libs` and `neoforge/build/libs`. Install only the jar for your loader in the client mods folder.
+Check out the branch for your Minecraft version. Run Gradle with JDK 25. For 1.21.1, install JDK 21 as well so Gradle can compile and run the game with it. Run `./gradlew build` (Windows: `gradlew.bat build`). The client jars are in `fabric/build/libs` and `neoforge/build/libs`. Install only the jar for your loader in the client mods folder.
 
 Run a development client with `./gradlew :fabric:runClient` or `./gradlew :neoforge:runClient`.
 
