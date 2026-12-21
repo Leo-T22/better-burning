@@ -17,7 +17,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(ScreenEffectRenderer.class)
 abstract class OverlayMixin {
-    @ModifyExpressionValue(method="submit", at=@At(value="INVOKE", target="Lnet/minecraft/client/player/LocalPlayer;isOnFire()Z"))
+    @ModifyExpressionValue(method="submit", at=@At(value="FIELD", target="Lnet/minecraft/client/renderer/state/level/PlayerRenderState;isOnFire:Z"))
     private boolean betterburning$cooling(boolean burning) {
         return burning || Minecraft.getInstance().player instanceof Heat heat && heat.betterburning$intensity(1) > 0;
     }

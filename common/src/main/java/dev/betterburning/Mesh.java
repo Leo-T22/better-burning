@@ -50,5 +50,6 @@ public final class Mesh implements VertexConsumer {
     public VertexConsumer setColor(int color) { alpha = color >>> 24; return this; }
     public VertexConsumer setUv1(int u,int v) { return this; }
     public VertexConsumer setUv2(int u,int v) { return this; }
+    public VertexConsumer setUv3(float u,float v) { return this; }
     public VertexConsumer setLineWidth(float width) { return this; }
 }

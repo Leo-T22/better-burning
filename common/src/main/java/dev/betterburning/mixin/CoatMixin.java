@@ -9,7 +9,7 @@ import net.minecraft.client.renderer.SubmitNodeCollection;
 import net.minecraft.client.renderer.entity.state.LivingEntityRenderState;
 import net.minecraft.client.renderer.feature.ModelFeatureRenderer;
 import net.minecraft.client.renderer.rendertype.RenderType;
-import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.client.renderer.texture.UvMapping;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -19,8 +19,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 abstract class CoatMixin {
     @Inject(method="submitModel", at=@At("HEAD"))
     private void betterburning$surface(Model<?> model, Object state, PoseStack pose, RenderType type,
-            int light, int overlay, int tint, TextureAtlasSprite sprite, int outline,
-            ModelFeatureRenderer.CrumblingOverlay cracks, CallbackInfo ci) {
+            int light, int overlay, int tint, UvMapping sprite, int outline,
+            CallbackInfo ci) {
         if (!(state instanceof LivingEntityRenderState living)) return;
         Flames fire=((FireState)living).betterburning$get();
         if (fire==null || type.isOutline() || sprite!=null || (tint >>> 24)==0) return;
