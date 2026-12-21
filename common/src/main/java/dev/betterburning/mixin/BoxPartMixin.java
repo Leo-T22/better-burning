@@ -14,7 +14,9 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(targets = {
     "traben.entity_model_features.models.parts.EMFModelPart",
     "com.github.alexthe666.citadel.client.model.basic.BasicModelPart",
-    "com.github.alexthe666.citadel.client.model.AdvancedModelBox"
+    "com.github.alexthe666.citadel.client.model.AdvancedModelBox",
+    "com.github.alexthe666.alexsmobs.citadel.client.model.basic.BasicModelPart",
+    "com.github.alexthe666.alexsmobs.citadel.client.model.AdvancedModelBox"
 }, remap = false)
 abstract class BoxPartMixin {
     @Inject(method = {"compile", "method_22702", "m_104290_", "doRender"}, at = @At("HEAD"), require = 0)
