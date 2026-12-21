@@ -1,0 +1,11 @@
+.gradle/
+build/
+run/
+.idea/
+*.iml
+*.launch
+logs/
+*.log
+
+/showcase/
+.tools/

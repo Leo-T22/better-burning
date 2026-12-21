@@ -1,0 +1,8 @@
+{
+  "required": true,
+  "compatibilityLevel": "JAVA_25",
+  "minVersion": "0.8",
+  "package": "dev.betterburning.mixin",
+  "client": ["HeatMixin", "StateMixin", "LivingRendererMixin", "Parts", "LayerTypeAccess", "LayerSetupAccess", "BindingAccess", "TextureMixin", "CoatMixin", "GeoMarker", "CustomMarker", "GeoDispatcherMixin", "AtlasMixin", "UploadMixin", "OverlayMixin"],
+  "injectors": { "defaultRequire": 1 }
+}

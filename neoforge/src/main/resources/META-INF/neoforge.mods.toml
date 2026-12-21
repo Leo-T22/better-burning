@@ -1,0 +1,19 @@
+modLoader="javafml"
+loaderVersion="[11,)"
+license="MIT"
+
+[[mods]]
+modId="betterburning"
+version="${mod_version}"
+displayName="Better Burning"
+description="Flames follow the movements of burning mobs and players."
+displayTest="IGNORE_ALL_VERSION"
+
+[[mixins]]
+config="betterburning.mixins.json"
+
+[[dependencies.betterburning]]
+modId="minecraft"
+type="required"
+versionRange="[26.2]"
+side="CLIENT"
