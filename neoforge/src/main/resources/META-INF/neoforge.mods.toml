@@ -5,9 +5,9 @@ license="All Rights Reserved"
 [[mods]]
 modId="betterburning"
 version="${mod_version}"
-displayName="Better Burning"
+displayName="Better Burning VFX"
 logoFile="assets/betterburning/icon.png"
-description="Flames follow the movements of burning mobs and players."
+description="Client-side fire, smoke, and charring for mobs and players. Fire damage and duration stay vanilla."
 displayTest="IGNORE_ALL_VERSION"
 
 [[mixins]]
