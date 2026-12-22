@@ -17,6 +17,11 @@ public final class Coverage {
         }
     }
 
+    float pixels(float du, float dv) {
+        float x = du*width, y = dv*height;
+        return (float)Math.sqrt(x*x+y*y);
+    }
+
     public boolean contains(float u, float v) {
         int x=Math.clamp((int)(u*width),0,width-1);
         int y=Math.clamp((int)(v*height),0,height-1);

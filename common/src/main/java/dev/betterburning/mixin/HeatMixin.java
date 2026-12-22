@@ -38,7 +38,7 @@ abstract class HeatMixin implements Heat {
         betterburning$end = burning ? Math.min(1,betterburning$start+1f/Heat.IGNITE)
                 : Math.max(0,betterburning$start-1f/Heat.FADE);
         if (betterburning$remaining == 0) betterburning$smoke = null;
-        else if (!e.isInvisible() && (out || betterburning$end > 0))
+        else if (!e.isInvisible() && (out || betterburning$end > 0 || betterburning$smoke != null))
             betterburning$plume().emit(level,e,betterburning$remaining-Heat.CHAR,out);
     }
 }

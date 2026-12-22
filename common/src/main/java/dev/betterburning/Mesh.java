@@ -1,6 +1,7 @@
 package dev.betterburning;
 
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import dev.betterburning.mixin.PairAccess;
 import org.joml.Vector3f;
 
 /** Receive posed quads from renderers that don't expose their boxes through ModelPart. */
@@ -8,7 +9,9 @@ public final class Mesh implements VertexConsumer {
     record UV(float u, float v) {}
 
     private final Flames fire;
-    private final Object key;
+    private final Object layer;
+    private Object key;
+    private int layerFace;
     private final Coverage mask;
     private final Vector3f[] corners = {new Vector3f(),new Vector3f(),new Vector3f(),new Vector3f()};
     private final Vector3f normal = new Vector3f();
@@ -17,8 +20,24 @@ public final class Mesh implements VertexConsumer {
 
     Mesh(Flames fire, Object key, Coverage mask) {
         this.fire = fire;
-        this.key = key;
+        this.layer = this.key = key;
         this.mask = mask;
+    }
+
+    // The buffer belongs to this draw, so nested entity renders never share a current bone.
+    public static void select(VertexConsumer out, Object part) {
+        if (out instanceof PairAccess pair
+                && pair.betterburning$second() instanceof Mesh mesh) {
+            mesh.finish(); // The final quad is normally flushed by the next vertex.
+            if (part != null) {
+                mesh.layerFace = mesh.face;
+                mesh.key = mesh.fire.partKey(mesh.layer, part);
+                mesh.face = 0;
+            } else {
+                mesh.key = mesh.layer;
+                mesh.face = mesh.layerFace;
+            }
+        }
     }
 
     void finish() {

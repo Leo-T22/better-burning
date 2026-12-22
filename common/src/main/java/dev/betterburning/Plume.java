@@ -24,7 +24,7 @@ public final class Plume {
         final java.util.BitSet ambient = new java.util.BitSet();
         float[] points = new float[128*12];
         int[] tint = new int[128], tiles = new int[128], pages = new int[128];
-        final int[] hot = new int[196], cold = new int[196];
+        final int[] hot = new int[Flames.MAX_EDGE * Flames.MAX_EDGE], cold = new int[Flames.MAX_EDGE * Flames.MAX_EDGE];
         void grow() {
             points = java.util.Arrays.copyOf(points,points.length*2);
             tint = java.util.Arrays.copyOf(tint,tint.length*2);
@@ -35,6 +35,7 @@ public final class Plume {
 
     static final class Surface {
         int[] history;
+        byte[] soot;
         int[] hot, cold, airColors;
         int width, height, orientation, steps, stamp;
         float phase = -1, yaw, x,y,z, endX,endY,endZ, wx,wz, intensity;
@@ -43,11 +44,16 @@ public final class Plume {
         void resize(int w,int h) {
             if (w==width && h==height) return;
             int[] next = new int[w*h];
+            byte[] nextSoot = new byte[w*h];
             if (history!=null) {
-                for (int j=0;j<h;j++) for(int i=0;i<w;i++)
-                    next[j*w+i] = history[((2*j+1)*height/(2*h))*width + (2*i+1)*width/(2*w)];
+                for (int j=0;j<h;j++) for(int i=0;i<w;i++) {
+                    int src = ((2*j+1)*height/(2*h))*width + (2*i+1)*width/(2*w);
+                    next[j*w+i] = history[src];
+                    nextSoot[j*w+i] = soot[src];
+                }
             }
             history=next;
+            soot=nextSoot;
             width=w; height=h;
             hot=new int[w*h];
             cold=new int[w*h];
@@ -57,6 +63,14 @@ public final class Plume {
     }
 
     private final WeakHashMap<Object,java.util.ArrayList<Surface>> meshes = new WeakHashMap<>();
+    // Preserve soot independently for each texture layer and animated part.
+    // Hidden siblings can disappear without shifting the remaining face indices.
+    private final WeakHashMap<Object,WeakHashMap<Object,Object>> parts = new WeakHashMap<>();
+    Object partKey(Object layer, Object part) {
+        return parts.computeIfAbsent(layer, k -> new WeakHashMap<>())
+                .computeIfAbsent(part, k -> new Object());
+    }
+
     Surface surface(Object model, int face) {
         if (face >= 2048) return null;
         var faces = meshes.computeIfAbsent(model,k -> new java.util.ArrayList<>());
@@ -72,9 +86,8 @@ public final class Plume {
     record Ember(double x, double y, double z, float vx, float vy, float vz, float birth, int life) {}
     final Ember[] sparks = new Ember[8];
     // Sample the still-visible char rather than emitting from a fixed bounding box.
-    record Wisp(double x, double y, double z, float birth, float strength, float drift) {}
-    final Wisp[] wisps = new Wisp[3];
-    private int nextWisp, lastWisp = -100, sources;
+    private static final int SMOKE_INTERVAL = 10;
+    private int lastSmoke = -100, sources;
     private float sootX, sootY, sootZ, sootStrength;
     private double x, y, z;
     private float sampleTime;
@@ -82,13 +95,14 @@ public final class Plume {
     public void begin(int tick, double x, double y, double z, float age) {
         this.x=x; this.y=y; this.z=z; sampleTime=age;
         seen=0;
-        sources=0;
+        // Repeated renders reuse cached surfaces until the next game tick.
+        if (this.tick != tick) sources=0;
         this.tick = tick;
         count = 0;
     }
 
     public void smolder(Vector3f point, Vector3f normal, float strength) {
-        if (normal.y < -.1f || strength < .10f || tick-lastWisp < 11) return;
+        if (normal.y < -.1f || strength < .10f || tick-lastSmoke < SMOKE_INTERVAL) return;
         // Prefer upper, outward-facing patches, so smoke clears the silhouette.
         int weight = (normal.y>.5f ? 6 : 1) * (point.y>.8f ? 3 : 1);
         sources+=weight;
@@ -99,14 +113,6 @@ public final class Plume {
         sootY=point.y+normal.y*.045f;
         sootZ=point.z+normal.z*.045f;
         sootStrength=strength;
-    }
-
-    public void finish(int id) {
-        if (sources == 0 || tick-lastWisp < 11+Math.floorMod(id+nextWisp*3,5)+(int)((1-sootStrength)*9)) return;
-        float drift=(float)Math.sin(id*17.5+tick*2.17);
-        wisps[nextWisp]=new Wisp(x+sootX,y+sootY,z+sootZ,sampleTime,sootStrength,drift);
-        nextWisp=(nextWisp+1)%wisps.length;
-        lastWisp=tick;
     }
 
     public void tip(float x, float y, float z) {
@@ -121,13 +127,21 @@ public final class Plume {
     public void emit(ClientLevel level, LivingEntity e, int remaining, boolean out) {
         var mc = Minecraft.getInstance();
         if (e == mc.getCameraEntity() && mc.options.getCameraType().isFirstPerson()) return;
+        // Spawn from the latest posed surface once per interval, independent of FPS.
+        if (remaining <= 0 && !out) {
+            int interval = SMOKE_INTERVAL + (int)((1-sootStrength)*20);
+            if (sources == 0 || e.tickCount-tick > 2 || e.tickCount-lastSmoke < interval) return;
+            level.addParticle(ParticleTypes.LARGE_SMOKE,x+sootX,y+sootY,z+sootZ,0,.025,0);
+            lastSmoke=e.tickCount;
+            return;
+        }
         double dx = Math.clamp(e.getX()-e.xo, -.6, .6);
         double dz = Math.clamp(e.getZ()-e.zo, -.6, .6);
         double speed = Math.hypot(dx, dz);
         boolean wet = e.isInWaterOrRain() || e.isInPowderSnow;
         boolean cooling = remaining < Heat.FADE;
-        int period = cooling ? 4 : speed > .17 ? 3 : 6;
-        int burst = out ? (wet ? 8 : 4) : e.hurtTime == 9 && !cooling ? 2 : 0;
+        int period = cooling || speed > .17 ? 3 : 6;
+        int burst = out ? (wet ? 11 : 6) : e.hurtTime == 9 && !cooling ? 2 : 0;
         var rng = level.getRandom();
         if (count > 0 && e.tickCount-tick <= 2 && !cooling && (e.tickCount+e.getId())%3==0) {
             var p = tips[rng.nextInt(count)];
